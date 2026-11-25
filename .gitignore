@@ -1,0 +1,10 @@
+data/
+outputs/
+*.npz
+*.gz
+*.tsv
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+venv/
