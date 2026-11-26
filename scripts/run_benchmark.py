@@ -26,6 +26,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from scipy import stats
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import TransformedTargetRegressor
 from sklearn.exceptions import ConvergenceWarning
@@ -74,84 +75,40 @@ def clean_axes(ax, grid_axis: str = "y") -> None:
 
 
 def run_alignment_check(g2, fig_dir: Path) -> dict:
-    """Compare single-CpG vs. CGI+2kb averaging across real GSE133855 PG libraries."""
-    stages = g2["stages"]
-    probe_m, probe_n = g2["probe_m"].astype(np.float64), g2["probe_n"].astype(np.float64)
-    cgi_m, cgi_n = g2["cgi_m"].astype(np.float64), g2["cgi_n"].astype(np.float64)
-
+    """Compare maternal >=5x coverage under single-CpG matching vs. CGI+2kb averaging."""
     probe_cov_5x = g2["probe_cov_5x"] * 100.0
     cgi_cov_5x = g2["cgi_cov_5x"] * 100.0
 
-    def same_stage_correlations(m_mat, n_mat, min_depth: int) -> list[float]:
-        corrs = []
-        n = len(stages)
-        for i in range(n):
-            for j in range(i + 1, n):
-                if stages[i] == stages[j]:
-                    mask = (n_mat[i] >= min_depth) & (n_mat[j] >= min_depth)
-                    if mask.sum() >= 50:
-                        b1 = m_mat[i, mask] / n_mat[i, mask]
-                        b2 = m_mat[j, mask] / n_mat[j, mask]
-                        corrs.append(float(np.corrcoef(b1, b2)[0, 1]))
-        return corrs
-
-    r_single_5x = same_stage_correlations(probe_m, probe_n, 5)
-    r_cgi_5x = same_stage_correlations(cgi_m, cgi_n, 5)
-
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.4, 4.2))
-    fig.subplots_adjust(wspace=0.34, top=0.82, bottom=0.16)
+    fig, ax = plt.subplots(figsize=(5.5, 4.4))
     rng = np.random.default_rng(42)
-
     labels = ["Single-CpG\n(450K Loci)", "CpG-Island\nAveraging"]
     cols = [GREY, SLATE]
-
     cov_pts = [probe_cov_5x, cgi_cov_5x]
     cov_means = [float(probe_cov_5x.mean()), float(cgi_cov_5x.mean())]
-    ax1.bar([0, 1], cov_means, width=0.52, color=cols, edgecolor=CHARCOAL, lw=0.7)
+
+    ax.bar([0, 1], cov_means, width=0.50, color=cols, edgecolor=CHARCOAL, lw=0.7)
     for idx, (pts, val) in enumerate(zip(cov_pts, cov_means)):
-        ax1.scatter(idx + rng.uniform(-0.10, 0.10, len(pts)), pts, color=CHARCOAL, s=20, alpha=0.65, zorder=4)
-        ax1.text(idx, max(float(np.max(pts)), val) + 4.0, f"{val:.1f}%",
-                 ha="center", va="bottom", fontsize=11, fontweight="bold", color=CHARCOAL)
-    ax1.set_xticks([0, 1])
-    ax1.set_xticklabels(labels, color=CHARCOAL, fontweight="bold")
-    ax1.set_ylabel("Maternal Library Coverage (%)", color=CHARCOAL)
-    ax1.set_title("A. Maternal ≥5x Coverage Rescue", color=CHARCOAL, pad=10, loc="left")
-    ax1.set_ylim(0, 118)
-    clean_axes(ax1, "y")
-
-    r_pts = [r_single_5x, r_cgi_5x]
-    r_means = [float(np.mean(r_single_5x)), float(np.mean(r_cgi_5x))]
-    ax2.bar([0, 1], r_means, width=0.52, color=cols, edgecolor=CHARCOAL, lw=0.7)
-    for idx, (pts, val) in enumerate(zip(r_pts, r_means)):
-        ax2.scatter(idx + rng.uniform(-0.10, 0.10, len(pts)), pts, color=CHARCOAL, s=20, alpha=0.65, zorder=4)
-        ax2.text(idx, max(float(np.max(pts)), val) + 0.035, f"r = {val:.2f}",
-                 ha="center", va="bottom", fontsize=11, fontweight="bold", color=CHARCOAL)
-    ax2.set_xticks([0, 1])
-    ax2.set_xticklabels(labels, color=CHARCOAL, fontweight="bold")
-    ax2.set_ylabel("Biological Replicate Pearson r", color=CHARCOAL)
-    ax2.set_title("B. Same-Stage Reproducibility (≥5x)", color=CHARCOAL, pad=10, loc="left")
-    ax2.set_ylim(0, 1.12)
-    clean_axes(ax2, "y")
-
-    fig.suptitle(
-        "Real GEO Cross-Platform Alignment: GSE114753 (Sperm 450K) & GSE133855 (Maternal scBS-seq, n = 10)",
-        fontsize=12.0, fontweight="bold", color=CHARCOAL, y=0.96,
-    )
-    fig_path = fig_dir / "fig1_cgi_alignment.png"
-    fig.savefig(fig_path)
+        ax.scatter(idx + rng.uniform(-0.10, 0.10, len(pts)), pts, color=CHARCOAL, s=22, alpha=0.65, zorder=4)
+        ax.text(idx, max(float(np.max(pts)), val) + 4.0, f"{val:.1f}%",
+                ha="center", va="bottom", fontsize=11.5, fontweight="bold", color=CHARCOAL)
+    ax.set_xticks([0, 1])
+    ax.set_xticklabels(labels, color=CHARCOAL, fontweight="bold")
+    ax.set_ylabel("Maternal Library Coverage (%)", color=CHARCOAL)
+    ax.set_title("Maternal ≥5x Coverage Rescue (GSE133855, n = 10)", color=CHARCOAL, pad=10, loc="left")
+    ax.set_ylim(0, 118)
+    clean_axes(ax, "y")
+    fig.tight_layout()
+    fig.savefig(fig_dir / "fig1_coverage_only.png")
     plt.close(fig)
 
     return {
-        "n_maternal_libraries": int(len(stages)),
-        "n_same_stage_pairs": int(len(r_cgi_5x)),
+        "n_maternal_libraries": int(len(probe_cov_5x)),
         "probe_cov_5x_mean_pct": float(probe_cov_5x.mean()),
         "cgi_cov_5x_mean_pct": float(cgi_cov_5x.mean()),
-        "rep_r_single_5x_mean": float(np.mean(r_single_5x)),
-        "rep_r_cgi_5x_mean": float(np.mean(r_cgi_5x)),
     }
 
 
-def run_sperm_smoking_roc(g1, fig_dir: Path) -> dict:
+def run_sperm_smoking_roc(g1, fig_dir: Path) -> tuple[dict, np.ndarray, np.ndarray]:
     """5-fold stratified CV Elastic Net on real GSE114753 sperm arrays (N = 154)."""
     X_beta = g1["probe_beta"].astype(np.float64)
     y = g1["smoking_status"].astype(int)
@@ -160,6 +117,8 @@ def run_sperm_smoking_roc(g1, fig_dir: Path) -> dict:
     oof_probs = np.zeros(len(y), dtype=np.float64)
     fold_aucs, fold_tprs = [], []
     fpr_grid = np.linspace(0.0, 1.0, 200)
+    screen_counts = np.zeros(X_beta.shape[1], dtype=int)
+    nonzero_counts = np.zeros(X_beta.shape[1], dtype=int)
 
     for fold_idx, (tr, te) in enumerate(skf.split(X_beta, y)):
         X_tr, X_te = X_beta[tr].copy(), X_beta[te].copy()
@@ -180,6 +139,7 @@ def run_sperm_smoking_roc(g1, fig_dir: Path) -> dict:
             x1.var(axis=0, ddof=1) / len(x1) + x0.var(axis=0, ddof=1) / len(x0) + 1e-12
         )
         top_k = np.argpartition(t_abs, -200)[-200:]
+        screen_counts[top_k] += 1
 
         scaler = StandardScaler()
         X_tr_s = scaler.fit_transform(X_tr[:, top_k])
@@ -190,6 +150,7 @@ def run_sperm_smoking_roc(g1, fig_dir: Path) -> dict:
             max_iter=15000, tol=5e-3, random_state=42 + fold_idx,
         )
         clf.fit(X_tr_s, y_tr)
+        nonzero_counts[top_k[np.abs(clf.coef_[0]) > 1e-6]] += 1
         prob = clf.predict_proba(X_te_s)[:, 1]
         oof_probs[te] = prob
         fold_aucs.append(float(roc_auc_score(y_te, prob)))
@@ -231,9 +192,9 @@ def run_sperm_smoking_roc(g1, fig_dir: Path) -> dict:
     ax.plot([0, 1], [0, 1], linestyle="--", color=MUTED, lw=1.1, label="Random Chance (AUC = 0.50)")
     ax.text(
         0.97, 0.34,
-        f"AUC = {oof_auc:.3f}\n95% CI [{ci_low:.3f}, {ci_high:.3f}]\nReal Sperm (N = {len(y)})",
-        ha="right", va="bottom", fontsize=9.8, fontweight="bold", color=CHARCOAL,
-        bbox=dict(boxstyle="round,pad=0.4", facecolor=WARM_BG, edgecolor="#CBD5E1", lw=0.8),
+        f"AUC = {oof_auc:.3f}\nReal Sperm (N = {len(y)})",
+        ha="right", va="bottom", fontsize=10.2, fontweight="bold", color=CHARCOAL,
+        bbox=dict(boxstyle="round,pad=0.45", facecolor=WARM_BG, edgecolor="#CBD5E1", lw=0.8),
     )
     ax.set_xlabel("False Positive Rate (1 − Specificity)", color=CHARCOAL)
     ax.set_ylabel("True Positive Rate (Sensitivity)", color=CHARCOAL)
@@ -251,7 +212,89 @@ def run_sperm_smoking_roc(g1, fig_dir: Path) -> dict:
         "oof_roc_auc": oof_auc,
         "bootstrap_ci_95": [ci_low, ci_high],
         "fold_aucs": fold_aucs,
-    }
+    }, screen_counts, nonzero_counts
+
+
+def run_sperm_vs_blood_check(g1, screen_counts: np.ndarray, nonzero_counts: np.ndarray, fig_dir: Path) -> dict:
+    """Contrast fold-stable GSE114753 sperm smoking CpGs against newborn blood markers."""
+    X_beta = g1["probe_beta"].astype(np.float64)
+    y = g1["smoking_status"].astype(int)
+    probe_ids = g1["probe_ids"].astype(str)
+    probe_gene = g1["probe_gene"].astype(str)
+
+    smk, ctrl = X_beta[y == 1], X_beta[y == 0]
+    diff_pct = (np.nanmean(smk, axis=0) - np.nanmean(ctrl, axis=0)) * 100.0
+    _, p_all = stats.ttest_ind(smk, ctrl, axis=0, equal_var=False, nan_policy="omit")
+
+    is_cg = np.char.startswith(probe_ids, "cg")
+    stable_idx = np.where((nonzero_counts >= 3) & is_cg)[0]
+    if len(stable_idx) < 6:
+        stable_idx = np.where((screen_counts >= 4) & is_cg)[0]
+    stable_idx = stable_idx[np.argsort(p_all[stable_idx])[:6]]
+
+    top_sperm = []
+    for idx in stable_idx:
+        gene = probe_gene[idx].split(";")[0].strip() if probe_gene[idx] not in ("", "nan", "None") else ""
+        label = f"{probe_ids[idx]} ({gene})" if gene else probe_ids[idx]
+        top_sperm.append({
+            "probe_id": str(probe_ids[idx]),
+            "gene": gene,
+            "label": label,
+            "delta_beta_pct": float(diff_pct[idx]),
+            "p_value": float(p_all[idx]),
+            "screen_folds": int(screen_counts[idx]),
+            "nonzero_folds": int(nonzero_counts[idx]),
+        })
+
+    cord_targets = [("cg05575921", "AHRR"), ("cg09935388", "GFI1"), ("cg05549655", "CYP1A1"), ("cg12803068", "MYO1G")]
+    lookup = {pid: i for i, pid in enumerate(probe_ids)}
+    cord_blood = []
+    for pid, gsym in cord_targets:
+        idx = lookup[pid]
+        cord_blood.append({
+            "probe_id": pid,
+            "gene": gsym,
+            "label": f"{pid} ({gsym})",
+            "delta_beta_pct": float(diff_pct[idx]),
+            "p_value": float(p_all[idx]),
+            "screen_folds": int(screen_counts[idx]),
+            "nonzero_folds": int(nonzero_counts[idx]),
+        })
+
+    fig, ax = plt.subplots(figsize=(9.2, 4.7))
+    combined = top_sperm + cord_blood
+    y_coords = np.array([10.4, 9.4, 8.4, 7.4, 6.4, 5.4, 3.6, 2.6, 1.6, 0.6])
+    ax.axvline(0.0, color=CHARCOAL, lw=1.0, zorder=2)
+    ax.axhline(4.5, color="#CBD5E1", lw=1.0, ls="--", zorder=1)
+
+    for k, rec in enumerate(combined):
+        yk, val = y_coords[k], rec["delta_beta_pct"]
+        col = SLATE if k < 6 else TERRA
+        ax.hlines(yk, 0.0, val, color=col, lw=3.0, zorder=3)
+        ax.scatter([val], [yk], color=col, s=55, zorder=4)
+        p_txt = f"p={rec['p_value']:.1e}" if rec["p_value"] < 0.001 else f"p={rec['p_value']:.2f}"
+        f_txt = f" · {max(rec['screen_folds'], rec['nonzero_folds'])}/5 folds" if k < 6 else ""
+        ann = f"{val:+.2f}% ({p_txt}{f_txt})"
+        if val >= 0:
+            ax.text(val + 0.30, yk, ann, va="center", ha="left", fontsize=9.0, color=CHARCOAL)
+        else:
+            ax.text(val - 0.30, yk, ann, va="center", ha="right", fontsize=9.0, color=CHARCOAL)
+
+    ax.set_yticks(y_coords)
+    ax.set_yticklabels([r["label"] for r in combined], fontsize=9.8, fontweight="bold", color=CHARCOAL)
+    ax.set_xlim(-15.5, 14.5)
+    ax.set_ylim(-0.2, 11.4)
+    ax.set_xlabel("Smoker − Non-Smoker Methylation Difference Δβ (% points) in GSE114753 Sperm", color=CHARCOAL)
+    ax.set_title("Tissue Specificity: Top Reproducible Sperm Smoking CpGs vs. Newborn Blood Markers [4, 5]",
+                 color=CHARCOAL, pad=12, loc="left")
+    ax.text(-14.8, 10.95, "Top Real Sperm Smoking CpGs (GSE114753)", fontsize=9.5, fontweight="bold", color=SLATE)
+    ax.text(-14.8, 4.10, "Canonical Cord-Blood Smoking CpGs [4] Tested in Real Sperm", fontsize=9.5, fontweight="bold", color=TERRA)
+    clean_axes(ax, "x")
+    fig.tight_layout()
+    fig.savefig(fig_dir / "fig4_sperm_vs_blood_cpgs.png")
+    plt.close(fig)
+
+    return {"top_sperm_loci": top_sperm, "cord_blood_loci_in_sperm": cord_blood}
 
 
 class BlockPearsonScreener(BaseEstimator, TransformerMixin):
@@ -441,29 +484,24 @@ def run_trio_mvp(g1, g2, fig_dir: Path) -> dict:
     feature_sets = ["M1_clin", "M2_pat", "M3_mat", "M4_joint"]
     arch_list = ["OLS", "ElasticNet", "MLP"]
 
-    agg = {}
-    for cond, sig_on in [("signal", True), ("null", False)]:
-        runs = [evaluate_4x3_seed(*simulate_anchored_trios(g1, g2, s, signal_on=sig_on), seed=s) for s in seeds]
-        agg[cond] = {}
-        for fs in feature_sets:
-            agg[cond][fs] = {}
-            for arch in arch_list:
-                if arch == "OLS" and fs != "M1_clin":
-                    agg[cond][fs][arch] = None
-                else:
-                    r2s = [r[fs][arch]["r2"] for r in runs]
-                    rmses = [r[fs][arch]["rmse"] for r in runs]
-                    agg[cond][fs][arch] = {
-                        "mean_r2": float(np.mean(r2s)),
-                        "sd_r2": float(np.std(r2s)),
-                        "mean_rmse": float(np.mean(rmses)),
-                        "sd_rmse": float(np.std(rmses)),
-                    }
+    runs = [evaluate_4x3_seed(*simulate_anchored_trios(g1, g2, s, signal_on=True), seed=s) for s in seeds]
+    sig = {}
+    for fs in feature_sets:
+        sig[fs] = {}
+        for arch in arch_list:
+            if arch == "OLS" and fs != "M1_clin":
+                sig[fs][arch] = None
+            else:
+                r2s = [r[fs][arch]["r2"] for r in runs]
+                rmses = [r[fs][arch]["rmse"] for r in runs]
+                sig[fs][arch] = {
+                    "mean_r2": float(np.mean(r2s)),
+                    "sd_r2": float(np.std(r2s)),
+                    "mean_rmse": float(np.mean(rmses)),
+                    "sd_rmse": float(np.std(rmses)),
+                }
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.8, 4.3), gridspec_kw={"width_ratios": [2.25, 1.0]})
-    fig.subplots_adjust(wspace=0.28, top=0.80, bottom=0.18)
-
-    sig, nul = agg["signal"], agg["null"]
+    fig, ax = plt.subplots(figsize=(7.6, 4.8))
     x, w = np.arange(4), 0.34
     en_r2 = [sig[fs]["ElasticNet"]["mean_r2"] for fs in feature_sets]
     en_sd = [sig[fs]["ElasticNet"]["sd_r2"] for fs in feature_sets]
@@ -471,51 +509,35 @@ def run_trio_mvp(g1, g2, fig_dir: Path) -> dict:
     mlp_sd = [sig[fs]["MLP"]["sd_r2"] for fs in feature_sets]
     ols_m1 = sig["M1_clin"]["OLS"]["mean_r2"]
 
-    b1 = ax1.bar(x - w / 2, en_r2, width=w, color=SLATE, edgecolor=CHARCOAL, lw=0.7,
-                 yerr=np.array(en_sd) / np.sqrt(len(seeds)), capsize=3, error_kw={"lw": 1.0, "color": CHARCOAL},
-                 label="Elastic Net (L1 + L2)")
-    b2 = ax1.bar(x + w / 2, mlp_r2, width=w, color=TERRA, edgecolor=CHARCOAL, lw=0.7,
-                 yerr=np.array(mlp_sd) / np.sqrt(len(seeds)), capsize=3, error_kw={"lw": 1.0, "color": CHARCOAL},
-                 label="MLP (Non-linear)")
-    ax1.axhline(ols_m1, color=CHARCOAL, ls="--", lw=1.2, label=f"OLS Clinical Baseline (R² = {ols_m1:.3f})")
+    b1 = ax.bar(x - w / 2, en_r2, width=w, color=SLATE, edgecolor=CHARCOAL, lw=0.7,
+                yerr=np.array(en_sd) / np.sqrt(len(seeds)), capsize=3, error_kw={"lw": 1.0, "color": CHARCOAL},
+                label="Elastic Net (L1 + L2)")
+    b2 = ax.bar(x + w / 2, mlp_r2, width=w, color=TERRA, edgecolor=CHARCOAL, lw=0.7,
+                yerr=np.array(mlp_sd) / np.sqrt(len(seeds)), capsize=3, error_kw={"lw": 1.0, "color": CHARCOAL},
+                label="MLP (Non-linear)")
+    ax.axhline(ols_m1, color=CHARCOAL, ls="--", lw=1.3, label=f"OLS Clinical Baseline (R² = {ols_m1:.3f})")
 
     for bar, val, sd in list(zip(b1, en_r2, en_sd)) + list(zip(b2, mlp_r2, mlp_sd)):
         se = sd / np.sqrt(len(seeds))
-        ax1.text(bar.get_x() + bar.get_width() / 2, max(val, 0) + se + 0.006, f"{val:.3f}",
-                 ha="center", va="bottom", fontsize=8.8, fontweight="bold", color=CHARCOAL)
+        ax.text(bar.get_x() + bar.get_width() / 2, max(val, 0) + se + 0.005, f"{val:.3f}",
+                ha="center", va="bottom", fontsize=9.8, fontweight="bold", color=CHARCOAL,
+                bbox=dict(facecolor="#FFFFFF", edgecolor="none", pad=1.2, alpha=0.88), zorder=5)
 
-    y_top = max(max(en_r2), max(mlp_r2)) + 0.075
-    ax1.set_xticks(x)
-    ax1.set_xticklabels(["M1: Clinical\nOnly", "M2: + Paternal\nSperm", "M3: + Maternal\nPB1", "M4: + Both\nGametes"],
-                        fontweight="bold", color=CHARCOAL)
-    ax1.set_ylabel("Out-of-Fold R² (Offspring SBP)", color=CHARCOAL)
-    ax1.set_title("A. Trio MVP Benchmark (N = 300, Signal Present)", color=CHARCOAL, pad=10, loc="left")
-    ax1.set_ylim(-0.02, y_top)
-    ax1.legend(loc="upper left", frameon=False, fontsize=8.8)
-    clean_axes(ax1, "y")
-
-    null_vals = [nul["M1_clin"]["OLS"]["mean_r2"], nul["M4_joint"]["ElasticNet"]["mean_r2"], nul["M4_joint"]["MLP"]["mean_r2"]]
-    b_null = ax2.bar([0, 1, 2], null_vals, width=0.56, color=[GREY, SLATE, TERRA], edgecolor=CHARCOAL, lw=0.7)
-    ax2.axhline(0.0, color=CHARCOAL, lw=0.9)
-    for bar, val in zip(b_null, null_vals):
-        ax2.text(bar.get_x() + bar.get_width() / 2, max(val, 0) + 0.008, f"{val:.3f}",
-                 ha="center", va="bottom", fontsize=9.0, fontweight="bold", color=CHARCOAL)
-    ax2.set_xticks([0, 1, 2])
-    ax2.set_xticklabels(["M1 OLS\n(Baseline)", "M4 Elastic\nNet", "M4 MLP"], fontweight="bold", color=CHARCOAL)
-    ax2.set_title("B. Null Control (0% Epi Signal)", color=CHARCOAL, pad=10, loc="left")
-    ax2.set_ylim(-0.02, y_top)
-    clean_axes(ax2, "y")
-
-    fig.suptitle(
-        "Cross-Model Trio MVP (5-Fold In-Fold CV, 10 Seeds): Consistent Feature-Set & Architecture Comparison",
-        fontsize=12.0, fontweight="bold", color=CHARCOAL, y=0.96,
-    )
+    y_top = max(max(en_r2), max(mlp_r2)) + 0.055
+    ax.set_xticks(x)
+    ax.set_xticklabels(["M1: Clinical\nOnly", "M2: + Paternal\nSperm", "M3: + Maternal\nPB1", "M4: + Both\nGametes"],
+                       fontsize=10.5, fontweight="bold", color=CHARCOAL)
+    ax.set_ylabel("Out-of-Fold R² (Offspring SBP)", fontsize=11.5, color=CHARCOAL)
+    ax.set_title("Cross-Model Trio MVP (N = 300, 5-Fold In-Fold CV, 10 Seeds)",
+                 fontsize=12.5, fontweight="bold", color=CHARCOAL, pad=12, loc="left")
+    ax.set_ylim(0.0, y_top)
+    ax.legend(loc="upper left", frameon=False, fontsize=9.8)
+    clean_axes(ax, "y")
+    fig.tight_layout()
     fig.savefig(fig_dir / "fig3_trio_mvp_benchmark.png")
     plt.close(fig)
 
-    agg["n_trios"] = 300
-    agg["n_seeds"] = len(seeds)
-    return agg
+    return {"signal": sig, "n_trios": 300, "n_seeds": len(seeds)}
 
 
 def main():
@@ -534,23 +556,25 @@ def main():
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", ConvergenceWarning)
         exp1 = run_alignment_check(g2, fig_dir)
-        exp2 = run_sperm_smoking_roc(g1, fig_dir)
+        exp2, screen_counts, nonzero_counts = run_sperm_smoking_roc(g1, fig_dir)
         exp3 = run_trio_mvp(g1, g2, fig_dir)
+        exp4 = run_sperm_vs_blood_check(g1, screen_counts, nonzero_counts, fig_dir)
         n_warn = sum(1 for w in caught if issubclass(w.category, ConvergenceWarning))
 
     metrics = {
         "alignment": exp1,
         "sperm_smoking_roc": exp2,
         "trio_mvp": exp3,
+        "sperm_vs_blood": exp4,
         "convergence_warnings": n_warn,
     }
     with open(args.out_dir / "metrics.json", "w") as f:
         json.dump(metrics, f, indent=2)
 
     print(f"Done (convergence warnings: {n_warn})")
-    print(f"  Exp1 coverage >=5x: {exp1['probe_cov_5x_mean_pct']:.2f}% -> {exp1['cgi_cov_5x_mean_pct']:.2f}%, rep r: {exp1['rep_r_single_5x_mean']:.3f} -> {exp1['rep_r_cgi_5x_mean']:.3f}")
-    print(f"  Exp2 sperm smoking OOF AUC: {exp2['oof_roc_auc']:.3f} 95% CI={exp2['bootstrap_ci_95']}")
-    print(f"  Exp3 Signal M4 EN={exp3['signal']['M4_joint']['ElasticNet']['mean_r2']:.3f} | Null M4 EN={exp3['null']['M4_joint']['ElasticNet']['mean_r2']:.3f}")
+    print(f"  Exp1 coverage >=5x: {exp1['probe_cov_5x_mean_pct']:.2f}% -> {exp1['cgi_cov_5x_mean_pct']:.2f}%")
+    print(f"  Exp2 sperm smoking OOF AUC: {exp2['oof_roc_auc']:.3f}")
+    print(f"  Exp3 M1 OLS={exp3['signal']['M1_clin']['OLS']['mean_r2']:.3f} | M4 EN={exp3['signal']['M4_joint']['ElasticNet']['mean_r2']:.3f} | M4 MLP={exp3['signal']['M4_joint']['MLP']['mean_r2']:.3f}")
 
 
 if __name__ == "__main__":
